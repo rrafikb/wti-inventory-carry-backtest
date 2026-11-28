@@ -39,6 +39,8 @@ The backtest builds a rolled series instead. It holds contract 1, switches to co
 
 Rolling early also avoids the May 2020 contract's negative settlement on 20 April 2020.
 
+![Rolled vs raw WTI](figures/rolled_vs_raw.png)
+
 ### Inventory surprise
 
 The surprise is the weekly change in commercial crude stocks minus the seasonal norm. The seasonal norm is the average change for the same ISO week over the **previous five years only**.
@@ -115,6 +117,10 @@ Buy-and-hold has a positive Sharpe but a negative compounded return. This is vol
 | Max drawdown | −28.8% | −40.7% |
 | % of weeks long | 38.8% | 100% |
 
+![Equity curve](figures/equity_curve.png)
+
+*Growth of $1 after costs, log scale. The shaded region is the locked holdout. Generate with `python scripts/run_backtest.py`.*
+
 ## Post-mortem
 
 *Hypothesis, to be confirmed with a chart of positions against price over 2022–24.*
@@ -137,14 +143,42 @@ Over 2.3 years a Sharpe ratio has a standard error of roughly ±0.65. The holdou
 
 ## How to run
 
-1. Get a free EIA API key at https://www.eia.gov/opendata/register.php.
-2. Open the notebook in Google Colab using the badge above.
-3. Add the key as a Colab secret named `EIA_KEY` (key icon in the left sidebar) and enable notebook access.
-4. Runtime → Run all.
+**Option 1: scripts (recommended)**
+
+```bash
+git clone https://github.com/rrafikb/wti-inventory-carry-backtest.git
+cd wti-inventory-carry-backtest
+pip install -r requirements.txt
+export EIA_API_KEY=your_key          # free key: https://www.eia.gov/opendata/register.php
+python scripts/run_backtest.py       # prints all tables and saves figures/equity_curve.png
+pytest                               # runs the unit tests
+```
+
+The first run downloads the EIA data into `data/` (git-ignored); later runs read the local cache, so results are reproducible offline.
+
+**Option 2: notebook.** Open `wti_inventory_carry_backtest.ipynb` in Google Colab, add your key as a Colab secret named `EIA_KEY`, then Runtime → Run all. The notebook is the original research record, in the order the tests were run.
 
 ## Repository
 
 ```
-├── README.md
-└── wti_inventory_carry_backtest.ipynb
+├── wtibt/                    # reusable package
+│   ├── data.py               # EIA download with local CSV cache
+│   ├── futures.py            # NYMEX expiry calendar, roll-adjusted returns, carry
+│   ├── signals.py            # seasonal inventory surprise, point-in-time weekly table
+│   └── backtest.py           # long/flat backtest with costs, scorecard, block bootstrap
+├── scripts/run_backtest.py   # reproduces in-sample results, bootstrap and holdout
+├── tests/                    # pytest: expiry rule, roll returns, no look-ahead, costs
+├── figures/                  # charts used in this README
+├── wti_inventory_carry_backtest.ipynb   # original research notebook
+└── requirements.txt
 ```
+
+## Tests
+
+The unit tests check the parts of the pipeline where a silent bug would invalidate the results:
+
+- **Expiry rule:** last trading day is 3 business days before the 25th, or 4 if the 25th is not a business day.
+- **Roll returns:** the first day after expiry uses the contract actually held, so there is no artificial price jump.
+- **Roll timing:** the position rolls 5 trading days before expiry.
+- **No look-ahead:** the seasonal norm only uses previous years, and every entry is on or after the EIA release date.
+- **Costs:** charged on entries, exits and rolls while in a position, and never while flat.
